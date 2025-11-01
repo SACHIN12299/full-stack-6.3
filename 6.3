@@ -1,0 +1,88 @@
+// server.js
+const express = require("express");
+const mongoose = require("mongoose");
+
+const app = express();
+app.use(express.json());
+
+// =======================================
+// 1️⃣ Connect to MongoDB
+// =======================================
+mongoose.connect("mongodb://127.0.0.1:27017/bankDB", {
+  useNewUrlParser: true,
+  useUnifiedTopology: true,
+})
+.then(() => console.log("✅ MongoDB connected"))
+.catch((err) => console.error("❌ MongoDB connection error:", err));
+
+// =======================================
+// 2️⃣ Define User Schema
+// =======================================
+const userSchema = new mongoose.Schema({
+  name: String,
+  balance: Number,
+});
+
+const User = mongoose.model("User", userSchema);
+
+// =======================================
+// 3️⃣ Create Sample Users Route
+// =======================================
+app.post("/create-users", async (req, res) => {
+  await User.deleteMany(); // clear existing data (for demo)
+
+  const users = await User.insertMany([
+    { name: "Alice", balance: 1000 },
+    { name: "Bob", balance: 500 },
+  ]);
+
+  res.status(201).json({
+    message: "Users created",
+    users,
+  });
+});
+
+// =======================================
+// 4️⃣ Transfer Money Route
+// =======================================
+app.post("/transfer", async (req, res) => {
+  const { fromUserId, toUserId, amount } = req.body;
+
+  // Validate amount
+  if (!amount || amount <= 0) {
+    return res.status(400).json({ message: "Invalid transfer amount" });
+  }
+
+  // Fetch both users
+  const sender = await User.findById(fromUserId);
+  const receiver = await User.findById(toUserId);
+
+  // Validate users
+  if (!sender || !receiver) {
+    return res.status(404).json({ message: "Sender or receiver not found" });
+  }
+
+  // Check sufficient balance
+  if (sender.balance < amount) {
+    return res.status(400).json({ message: "Insufficient balance" });
+  }
+
+  // Update balances (sequentially)
+  sender.balance -= amount;
+  receiver.balance += amount;
+
+  await sender.save();
+  await receiver.save();
+
+  res.status(200).json({
+    message: `Transferred $${amount} from ${sender.name} to ${receiver.name}`,
+    senderBalance: sender.balance,
+    receiverBalance: receiver.balance,
+  });
+});
+
+// =======================================
+// 5️⃣ Start Server
+// =======================================
+const PORT = 3000;
+app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
